@@ -1,0 +1,66 @@
+# Den Claw — Developer Edition of My Virtual Office (AGPL-3.0 fork).
+#
+# One service, no external AI providers: the office and the built-in Den Claw
+# engine run in a single image built from ./app. There is no Hermes sidecar,
+# no OpenClaw gateway mount and no license activation — every feature is
+# unlocked. Agent files live in the vo-data volume under denclaw-workspace/.
+#
+#   docker compose up -d --build
+#   open http://localhost:8090
+#
+# Optional: a folder of music for the Host-Caster module (Settings > Apps),
+# shared read-only as /music — set VO_MUSIC_PATH in .env and uncomment below.
+
+services:
+  den-claw:
+    build: ./app
+    image: den-claw:latest
+    container_name: den-claw
+    # Small init process: forwards stop signals and reaps agent CLI child processes.
+    init: true
+    # Optional: run as your host user so files the Den Claw agents write stay
+    # yours (set PUID/PGID in .env, e.g. from `id -u` / `id -g`). The data
+    # volume must belong to that user; give an existing one to it once, with
+    # the office stopped:
+    #   docker run --rm -v <project>_vo-data:/data alpine chown -R 1000:1000 /data
+    # Without `user:` the office runs as root, as before.
+    # user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${VO_PORT:-8090}:${VO_PORT:-8090}"
+      # Kept so existing setups start unchanged (unused by the office itself).
+      - "${VO_WS_PORT:-8091}:${VO_WS_PORT:-8091}"
+    volumes:
+      # Persistent office data (layout, presence snapshots, config, Den Claw workspace)
+      - vo-data:/data
+      # Optional: your music for Host-Caster. Read-only; add the folder there
+      # as /music (or a folder inside it). Set VO_MUSIC_PATH in .env:
+      # - ${VO_MUSIC_PATH:-~/Music}:/music:ro
+    environment:
+      - VO_STATUS_DIR=/data
+      - VO_PORT=${VO_PORT:-8090}
+      - VO_WS_PORT=${VO_WS_PORT:-8091}
+      - VO_OFFICE_NAME=${VO_OFFICE_NAME:-Den Claw Office}
+      # Access: optional passcode is set in Settings > Security. Extra host
+      # names the office answers to (reverse proxy domain), comma separated.
+      - VO_ALLOWED_HOSTS=${VO_ALLOWED_HOSTS:-}
+      # Optional fixed token for agents calling the API from another machine.
+      - VO_AGENT_API_TOKEN=${VO_AGENT_API_TOKEN:-}
+      # Linux bridge network only: list the bridge gateway address so local
+      # agents skip the passcode (docker network inspect bridge).
+      - VO_TRUSTED_CLIENT_IPS=${VO_TRUSTED_CLIENT_IPS:-}
+      - VO_WEATHER_LOCATION=${VO_WEATHER_LOCATION:-}
+      # Den Claw agents read and write here (default: next to the office data).
+      - DENCLAW_WORKSPACE=${DENCLAW_WORKSPACE:-/data/denclaw-workspace}
+      # Agent PC indexes workspace files without copying them.
+      - VO_AGENT_PC_RECENT_LIMIT=${VO_AGENT_PC_RECENT_LIMIT:-100}
+      - VO_AGENT_PC_PATH_MAPPINGS_JSON=${VO_AGENT_PC_PATH_MAPPINGS_JSON:-[]}
+      - VO_AGENT_PC_ALLOW_INSECURE_CONNECTORS=${VO_AGENT_PC_ALLOW_INSECURE_CONNECTORS:-false}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  vo-data:

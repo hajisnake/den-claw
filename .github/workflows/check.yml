@@ -1,0 +1,40 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python syntax
+        run: python3 -m compileall -q app/server.py app/license.py app/providers app/office_life app/openclaw_gateway_client.py app/openclaw_device.py app/openclaw_leftovers.py app/provider_layer_ids.py
+      - name: Provider layer syntax
+        run: |
+          for f in app/provider-layer/vo-host.mjs app/provider-layer/server/providers/manifest.js app/provider-layer/server/providers/host.js app/provider-layer/server/providers/voice.js app/provider-layer/server/providers/models.js app/provider-layer/server/providers/denclaw/adapter.js app/provider-layer/server/providers/denclaw/engine.js; do
+            node --check "$f"
+          done
+      - name: Den Claw engine smoke test
+        run: |
+          cat > /tmp/smoke.mjs <<'EOF'
+          import adapter from './app/provider-layer/server/providers/denclaw/adapter.js';
+          const events = [];
+          const ctx = { emit: e => events.push(e) };
+          const P = { connectionId: '1', config: {}, secrets: {} };
+          const { agents } = await adapter.agents(P);
+          if (!agents.length) throw new Error('no denclaw agents');
+          await adapter.run({ ...P, agentKey: agents[0].id, sessionKey: 's', runId: 'smoke-1', input: 'help' }, ctx);
+          let end = null;
+          for (let i = 0; i < 100 && !end; i++) { end = events.find(e => e.type === 'run.end'); if (!end) await new Promise(r => setTimeout(r, 50)); }
+          if (!end || end.status !== 'ok') throw new Error('run did not end ok');
+          console.log('smoke ok:', agents.map(a => a.name).join(', '));
+          EOF
+          DENCLAW_WORKSPACE=/tmp/denclaw-smoke node /tmp/smoke.mjs
